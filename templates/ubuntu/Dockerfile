@@ -128,6 +128,8 @@ COPY --from=default /etc/profile.d/sbx.sh /etc/profile.d/sbx.sh
 COPY --from=default /etc/xdg/openbox/menu.xml /etc/xdg/openbox/menu.xml
 COPY --from=default /etc/xdg/fcitx5/profile /etc/xdg/fcitx5/config /etc/xdg/fcitx5/
 COPY --from=default /usr/local/share/sbx/ /usr/local/share/sbx/
+COPY --from=default /etc/chromium/policies/ /etc/opt/chrome/policies/
 COPY profile.sh /etc/profile.d/sbx-ubuntu.sh
 COPY --chmod=755 chromium /usr/bin/chromium
 RUN sed -i 's/^Icon=chromium$/Icon=google-chrome/' /usr/local/share/sbx/launchers/chromium.desktop
+RUN runuser -l user -c /usr/local/share/sbx/preinstall-1password

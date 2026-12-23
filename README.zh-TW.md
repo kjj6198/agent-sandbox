@@ -83,7 +83,7 @@ id=$(sbx create --env-name none)       # starts without any
 
 範本由 Dockerfile 建置而成，會在 microVM 中開機一次、執行 `--warmup` 預熱指令，並在可用記憶體穩定 2 秒後拍下快照：
 
-- `default`：Debian 13、Node.js 24 與 pnpm、Go 1.27、Python 3.13 與 uv、build-essential、git、ripgrep、jq、ffmpeg、ImageMagick、Chromium、`cua-driver`、Noto CJK 與 emoji 字型、日文與中文輸入法、Claude Code、Codex、`gh` 以及桌面環境。配置 2 vCPU、2 GiB 記憶體、16 GiB 磁碟。
+- `default`：Debian 13、Node.js 24 與 pnpm、Go 1.27、Python 3.13 與 uv、build-essential、git、ripgrep、jq、ffmpeg、ImageMagick、Chromium、`cua-driver`、Noto CJK 與 emoji 字型、日文與中文輸入法、Claude Code、Codex、`gh`、1Password CLI 與瀏覽器擴充功能，以及桌面環境。配置 2 vCPU、2 GiB 記憶體、16 GiB 磁碟。
 - `browser`：與 `default` 相同，但已在桌面上預先開啟 Chromium，並於連接埠 9222 啟用 DevTools 協定。
 - `ubuntu`：Ubuntu 24.04，具備 boat.dev 機器的完整工具鏈，包含 `default` 的所有工具、作為 `chromium` 的 Google Chrome，以及 Rust、Ruby 4、PHP 8.4 與 Composer、Java 11 與 Maven 及 Gradle、Kotlin、Scala 3 與 sbt、.NET 8、Elixir、R、Bun、Deno、Poetry、clang、opencode、pi 與 HinaCode 伺服器。
 
