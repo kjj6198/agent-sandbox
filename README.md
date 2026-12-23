@@ -83,7 +83,7 @@ id=$(sbx create --env-name none)       # starts without any
 
 Templates are built from Dockerfiles, booted once in a microVM, warmed up with `--warmup`, and snapshotted once free memory settles for 2 seconds:
 
-- `default`: Debian 13, Node.js 24 with pnpm, Go 1.27, Python 3.13 with uv, build-essential, git, ripgrep, jq, ffmpeg, ImageMagick, Chromium, `cua-driver`, Noto CJK and emoji fonts, Japanese and Chinese input methods, Claude Code, Codex, `gh`, and the desktop. 2 vCPUs, 2 GiB memory, 16 GiB disk.
+- `default`: Debian 13, Node.js 24 with pnpm, Go 1.27, Python 3.13 with uv, build-essential, git, ripgrep, jq, ffmpeg, ImageMagick, Chromium, `cua-driver`, Noto CJK and emoji fonts, Japanese and Chinese input methods, Claude Code, Codex, `gh`, the 1Password CLI and browser extension, and the desktop. 2 vCPUs, 2 GiB memory, 16 GiB disk.
 - `browser`: the `default` image with Chromium already open on the desktop and its DevTools protocol on port 9222.
 - `ubuntu`: Ubuntu 24.04 with the tools of a boat.dev machine, including everything in `default`, Google Chrome as `chromium`, Rust, Ruby 4, PHP 8.4 with Composer, Java 11 with Maven and Gradle, Kotlin, Scala 3 with sbt, .NET 8, Elixir, R, Bun, Deno, Poetry, clang, opencode, pi, and the HinaCode server.
 

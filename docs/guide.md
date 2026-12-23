@@ -176,13 +176,13 @@ Its click and typing tools need `"delivery_mode": "foreground"`. The default bac
 
 | Template | Content |
 |---|---|
-| `default` | Debian 13, Node.js 24 with pnpm, Go 1.27, Python 3.13 with uv, build-essential, git, ripgrep, jq, ffmpeg, ImageMagick, Chromium, cua-driver, Noto CJK fonts (Japanese, Traditional and Simplified Chinese, Korean) and emoji, Japanese and Chinese input methods, Claude Code, Codex, and the GitHub CLI, and the desktop. 2 vCPUs, 2 GiB memory, 16 GiB disk |
+| `default` | Debian 13, Node.js 24 with pnpm, Go 1.27, Python 3.13 with uv, build-essential, git, ripgrep, jq, ffmpeg, ImageMagick, Chromium, cua-driver, Noto CJK fonts (Japanese, Traditional and Simplified Chinese, Korean) and emoji, Japanese and Chinese input methods, Claude Code, Codex, the GitHub CLI, the 1Password CLI and browser extension, and the desktop. 2 vCPUs, 2 GiB memory, 16 GiB disk |
 | `browser` | The same image with Chromium already open on the desktop, its DevTools protocol on port 9222 |
 | `ubuntu` | Not built by `install.sh`. Ubuntu 24.04 with the tools of a boat.dev machine: everything in `default`, with Google Chrome as `chromium` (same profile directory), plus Rust, Ruby 4, PHP 8.4 with Composer, Java 11 with Maven and Gradle, Kotlin, Scala 3 with sbt, .NET 8, Elixir, R, Bun, Deno, Poetry, clang, opencode, pi, and the HinaCode server |
 
 Commands run as `user` (uid 1000, passwordless sudo) in `/home/user`. Versions are pinned at the top of `templates/default/Dockerfile` and `templates/ubuntu/Dockerfile`.
 
-The `ubuntu` template copies Node.js, Go, the agent CLIs, and the desktop from the `default` image, so build it after `default`:
+The `ubuntu` template copies Node.js, Go, the agent CLIs, the 1Password CLI, and the desktop from the `default` image, so build it after `default`:
 
 ```sh
 sbx template build ubuntu /usr/local/share/sbx/templates/ubuntu --warmup sbx-desktop
@@ -217,6 +217,21 @@ sbx fork $id                         # the same, as a one-off clone
 ```
 
 `--warmup` runs in the booted VM before the snapshot, so whatever it starts is already running in every sandbox. Images based on `templates/default` get a desktop by running `sbx-desktop` there.
+
+### 1Password
+
+Every template has the 1Password CLI, `op`, and the 1Password extension pinned in the browser's toolbar. Both start signed out.
+
+To sign `op` in, store a [service account](https://developer.1password.com/docs/service-accounts/) token in an environment. The agent can then read every vault that account can, so give the account only the vaults the agent needs:
+
+```sh
+sbx env set base OP_SERVICE_ACCOUNT_TOKEN
+sbx exec $id 'op read op://VAULT/ITEM/password'
+```
+
+Sign in to the extension in the viewer window. While it is unlocked, anything that drives the browser can use it too. Do not `sbx snapshot` a sandbox after signing in, or every sandbox made from that template has your account.
+
+The extension is in the default profile, `~/.config/chromium`. Playwright and Puppeteer start new profiles with background networking off, so those do not get it.
 
 ## Parts
 

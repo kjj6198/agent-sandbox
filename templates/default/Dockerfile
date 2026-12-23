@@ -1,5 +1,8 @@
 # The default sbx template: a Debian machine with the toolchains coding agents reach for.
 # sbxd adds its agent as init when it turns the image into a disk, so there is no ENTRYPOINT.
+ARG OP_VERSION=2.44.0
+FROM docker.io/1password/op:$OP_VERSION AS op
+
 FROM debian:trixie-slim
 
 ARG NODE_VERSION=24.22.2
@@ -55,6 +58,8 @@ RUN set -eux; cd /tmp; \
       @anthropic-ai/claude-code@$CLAUDE_CODE_VERSION @openai/codex@$CODEX_VERSION; \
     rm -rf /root/.npm
 
+COPY --from=op /usr/local/bin/op /usr/local/bin/
+
 RUN useradd -m -u 1000 -s /bin/bash user \
     && echo 'user ALL=(ALL) NOPASSWD:ALL' >/etc/sudoers.d/user && chmod 0440 /etc/sudoers.d/user \
     && runuser -u user -- cua-driver telemetry disable
@@ -66,3 +71,6 @@ COPY fcitx5-profile /etc/xdg/fcitx5/profile
 COPY fcitx5-config /etc/xdg/fcitx5/config
 COPY wallpaper.png tint2rc /usr/local/share/sbx/
 COPY launchers/ /usr/local/share/sbx/launchers/
+COPY chromium-policy.json /etc/chromium/policies/managed/sbx.json
+COPY preinstall-1password /usr/local/share/sbx/
+RUN runuser -l user -c /usr/local/share/sbx/preinstall-1password
