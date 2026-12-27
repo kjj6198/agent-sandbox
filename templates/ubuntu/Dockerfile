@@ -50,6 +50,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
       python3 python3-venv python3-pip python3-dev \
       jq ripgrep fd-find tree unzip zip xz-utils zstd pigz file rsync sqlite3 \
       ffmpeg imagemagick \
+      pulseaudio pulseaudio-utils libasound2-plugins \
       fonts-noto-cjk fonts-noto-color-emoji fonts-liberation fonts-dejavu-core \
       tigervnc-standalone-server openbox x11-xserver-utils xfce4-terminal thunar tint2 feh adwaita-icon-theme \
       xdotool wmctrl xclip scrot tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-tra tesseract-ocr-jpn \
@@ -125,6 +126,7 @@ RUN userdel -r ubuntu \
     && runuser -u user -- cua-driver telemetry disable
 
 COPY --from=default /etc/profile.d/sbx.sh /etc/profile.d/sbx.sh
+COPY --from=default /etc/asound.conf /etc/asound.conf
 COPY --from=default /etc/xdg/openbox/menu.xml /etc/xdg/openbox/menu.xml
 COPY --from=default /etc/xdg/fcitx5/profile /etc/xdg/fcitx5/config /etc/xdg/fcitx5/
 COPY --from=default /usr/local/share/sbx/ /usr/local/share/sbx/

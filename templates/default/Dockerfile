@@ -22,6 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 python3-venv python3-pip python3-dev \
       jq ripgrep fd-find tree unzip zip xz-utils zstd file rsync sqlite3 \
       ffmpeg imagemagick \
+      pulseaudio pulseaudio-utils libasound2-plugins \
       chromium fonts-noto-cjk fonts-noto-color-emoji fonts-liberation fonts-dejavu-core \
       tigervnc-standalone-server openbox x11-xserver-utils xfce4-terminal thunar tint2 feh adwaita-icon-theme \
       xdotool wmctrl xclip scrot tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-tra tesseract-ocr-jpn \
@@ -65,11 +66,17 @@ RUN useradd -m -u 1000 -s /bin/bash user \
     && runuser -u user -- cua-driver telemetry disable
 
 COPY profile.sh /etc/profile.d/sbx.sh
+COPY asound.conf /etc/asound.conf
 COPY sbx-desktop sbx-browser sbx-windows sbx-ocr /usr/local/bin/
+COPY sbx-audio/ /tmp/sbx-audio/
+RUN cd /tmp/sbx-audio && rm -f *_test.go \
+    && /usr/local/go/bin/go mod init sbx-audio \
+    && CGO_ENABLED=0 /usr/local/go/bin/go build -trimpath -ldflags '-s -w' -o /usr/local/bin/sbx-audio . \
+    && rm -rf /tmp/sbx-audio
 COPY openbox-menu.xml /etc/xdg/openbox/menu.xml
 COPY fcitx5-profile /etc/xdg/fcitx5/profile
 COPY fcitx5-config /etc/xdg/fcitx5/config
-COPY wallpaper.png tint2rc /usr/local/share/sbx/
+COPY wallpaper.png tint2rc pulse.pa /usr/local/share/sbx/
 COPY launchers/ /usr/local/share/sbx/launchers/
 COPY chromium-policy.json /etc/chromium/policies/managed/sbx.json
 COPY preinstall-1password /usr/local/share/sbx/

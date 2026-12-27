@@ -1,0 +1,4 @@
+load-module module-null-sink sink_name=sbx_out sink_properties=device.description=sbx rate=48000 channels=2
+set-default-sink sbx_out
+load-module module-native-protocol-unix socket=/tmp/pulse-socket auth-anonymous=1
+load-module module-suspend-on-idle timeout=5
