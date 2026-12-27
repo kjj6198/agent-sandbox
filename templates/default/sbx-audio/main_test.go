@@ -120,6 +120,32 @@ func TestOggOpusDemuxerSkipsOrphanContinuation(t *testing.T) {
 	}
 }
 
+func TestPipelineArgs(t *testing.T) {
+	pa := parecArgs("sbx_out.monitor")
+	joinedPA := strings.Join(pa, " ")
+	for _, want := range []string{"--raw", "--device=sbx_out.monitor", "--format=s16le", "--rate=48000", "--channels=2", "--latency-msec=20"} {
+		if !strings.Contains(joinedPA, want) {
+			t.Fatalf("parecArgs missing %q: %v", want, pa)
+		}
+	}
+
+	ff := ffmpegOpusArgs()
+	joinedFF := strings.Join(ff, " ")
+	if strings.Contains(joinedFF, "-avioflags") {
+		t.Fatalf("ffmpegOpusArgs must not pass -avioflags: %v", ff)
+	}
+	formatIdx := strings.Index(joinedFF, "-f s16le")
+	if formatIdx < 0 {
+		t.Fatalf("ffmpegOpusArgs missing -f s16le: %v", ff)
+	}
+	beforeFormat := joinedFF[:formatIdx]
+	for _, want := range []string{"-fflags nobuffer", "-flags low_delay", "-probesize 32", "-analyzeduration 0"} {
+		if !strings.Contains(beforeFormat, want) {
+			t.Fatalf("ffmpegOpusArgs missing %q before -f s16le: %v", want, ff)
+		}
+	}
+}
+
 func TestOggOpusDemuxerRealFFmpeg(t *testing.T) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg not installed")
@@ -135,16 +161,7 @@ func TestOggOpusDemuxerRealFFmpeg(t *testing.T) {
 		binary.LittleEndian.PutUint16(pcm[off+2:off+4], uint16(val))
 	}
 
-	cmd := exec.Command("ffmpeg",
-		"-hide_banner", "-loglevel", "error",
-		"-f", "s16le", "-ar", "48000", "-ac", "2",
-		"-i", "pipe:0",
-		"-c:a", "libopus", "-b:a", "96k", "-application", "lowdelay",
-		"-frame_duration", "20",
-		"-f", "ogg", "-page_duration", "20000",
-		"-flush_packets", "1",
-		"pipe:1",
-	)
+	cmd := exec.Command("ffmpeg", ffmpegOpusArgs()...)
 	cmd.Stdin = bytes.NewReader(pcm)
 	oggBytes, err := cmd.Output()
 	if err != nil {
@@ -169,6 +186,68 @@ func TestOggOpusDemuxerRealFFmpeg(t *testing.T) {
 		if len(pkt) < 3 {
 			t.Fatalf("packet %d unexpectedly small: %d bytes", i, len(pkt))
 		}
+	}
+
+	// Verify live-pipe streaming emits the first Opus packet well before EOF.
+	liveCtx, liveCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer liveCancel()
+	liveCmd := exec.CommandContext(liveCtx, "ffmpeg", ffmpegOpusArgs()...)
+	inW, err := liveCmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	outR, err := liveCmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := liveCmd.Start(); err != nil {
+		t.Fatalf("start live ffmpeg: %v", err)
+	}
+	defer func() {
+		_ = inW.Close()
+		liveCancel()
+		_ = liveCmd.Wait()
+	}()
+
+	firstPkt := make(chan []byte, 1)
+	go func() {
+		_ = newOggOpusDemuxer(outR).readPackets(func(pkt []byte) error {
+			select {
+			case firstPkt <- pkt:
+			default:
+			}
+			return io.EOF
+		})
+	}()
+
+	frame := pcm[:pcmFrameBytes]
+	start := time.Now()
+	go func() {
+		ticker := time.NewTicker(20 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-liveCtx.Done():
+				return
+			case <-ticker.C:
+				if _, err := inW.Write(frame); err != nil {
+					return
+				}
+			}
+		}
+	}()
+
+	select {
+	case pkt := <-firstPkt:
+		elapsed := time.Since(start)
+		if elapsed > 750*time.Millisecond {
+			t.Fatalf("first live Opus packet took %v, want < 750ms", elapsed)
+		}
+		if bytes.HasPrefix(pkt, opusHead) || bytes.HasPrefix(pkt, opusTags) || len(pkt) < 3 {
+			t.Fatalf("unexpected first live Opus packet: len=%d", len(pkt))
+		}
+	case <-time.After(1 * time.Second):
+		t.Fatal("ffmpeg buffered live pipe: no Opus packet emitted within 1s while stdin remained open")
 	}
 }
 

@@ -343,25 +343,40 @@ func (b *boundedBuffer) String() string {
 	return strings.TrimSpace(b.buf.String())
 }
 
+func parecArgs(source string) []string {
+	return []string{
+		"--raw",
+		"--device=" + source,
+		"--format=s16le",
+		fmt.Sprintf("--rate=%d", sampleRate),
+		fmt.Sprintf("--channels=%d", channels),
+		fmt.Sprintf("--latency-msec=%d", frameMs),
+	}
+}
+
+func ffmpegOpusArgs() []string {
+	// Input buffering flags must precede -f s16le so ffmpeg 6.x flushes live pipes without stalling.
+	// Do not pass -avioflags direct, which fails on pipe:0.
+	return []string{
+		"-hide_banner", "-loglevel", "error",
+		"-fflags", "nobuffer",
+		"-flags", "low_delay",
+		"-probesize", "32",
+		"-analyzeduration", "0",
+		"-f", "s16le", "-ar", fmt.Sprintf("%d", sampleRate), "-ac", fmt.Sprintf("%d", channels),
+		"-i", "pipe:0",
+		"-c:a", "libopus", "-b:a", "96k", "-application", "lowdelay",
+		"-frame_duration", fmt.Sprintf("%d", frameMs),
+		"-f", "ogg", "-page_duration", fmt.Sprintf("%d", frameMs*1000),
+		"-flush_packets", "1",
+		"pipe:1",
+	}
+}
+
 func captureOpusPipeline(source string) captureSource {
 	return func(ctx context.Context, emit func([]byte) error) error {
-		parec := exec.Command("parec",
-			"--device="+source,
-			"--format=s16le",
-			fmt.Sprintf("--rate=%d", sampleRate),
-			fmt.Sprintf("--channels=%d", channels),
-			fmt.Sprintf("--latency-msec=%d", frameMs),
-		)
-		ffmpeg := exec.Command("ffmpeg",
-			"-hide_banner", "-loglevel", "error",
-			"-f", "s16le", "-ar", fmt.Sprintf("%d", sampleRate), "-ac", fmt.Sprintf("%d", channels),
-			"-i", "pipe:0",
-			"-c:a", "libopus", "-b:a", "96k", "-application", "lowdelay",
-			"-frame_duration", fmt.Sprintf("%d", frameMs),
-			"-f", "ogg", "-page_duration", fmt.Sprintf("%d", frameMs*1000),
-			"-flush_packets", "1",
-			"pipe:1",
-		)
+		parec := exec.Command("parec", parecArgs(source)...)
+		ffmpeg := exec.Command("ffmpeg", ffmpegOpusArgs()...)
 		parec.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		ffmpeg.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		parecErr := &boundedBuffer{max: stderrTailLimit}
@@ -424,13 +439,7 @@ func captureOpusPipeline(source string) captureSource {
 
 func capturePCMPipeline(source string) captureSource {
 	return func(ctx context.Context, emit func([]byte) error) error {
-		parec := exec.Command("parec",
-			"--device="+source,
-			"--format=s16le",
-			fmt.Sprintf("--rate=%d", sampleRate),
-			fmt.Sprintf("--channels=%d", channels),
-			fmt.Sprintf("--latency-msec=%d", frameMs),
-		)
+		parec := exec.Command("parec", parecArgs(source)...)
 		parec.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		parecErr := &boundedBuffer{max: stderrTailLimit}
 		parec.Stderr = parecErr
