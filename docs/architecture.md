@@ -29,7 +29,7 @@ flowchart LR
       subgraph fc["Firecracker in jailer: own uid, chroot"]
         subgraph guest["microVM"]
           sa["sbx-agent<br/>PID 1, vsock :1024"]
-          progs["bash, node, chromium,<br/>Xvnc on 127.0.0.1:5900"]
+          progs["bash, node, chromium,<br/>Xvnc :5900, sbx-audio :5901"]
         end
       end
     end
@@ -236,7 +236,8 @@ sequenceDiagram
   Note over V: exits 1 min after the window closes or the sandbox is gone
 ```
 
-- Every template runs `sbx-desktop` before its snapshot: Xvnc on display `:0`, VNC on the guest's loopback with no password, openbox, a wallpaper, a tint2 dock (browser, files, terminal), and an open terminal window. Commands get `DISPLAY=:0`.
+- Every template runs `sbx-desktop` before its snapshot: Xvnc on display `:0`, VNC on the guest's loopback with no password, a PulseAudio null sink (`sbx_out`) with `sbx-audio` on `127.0.0.1:5901`, openbox, a wallpaper, a tint2 dock (browser, files, terminal), and an open terminal window. Commands get `DISPLAY=:0` and `PULSE_SERVER=unix:/tmp/pulse-socket`.
+- Audio is captured on demand from `sbx_out.monitor` only while at least one client is connected to `ws://127.0.0.1:5901/audio` (`?encoding=opus` default, or `?encoding=pcm` with silence gating). The viewer exposes `/audio` bridged through `/v1/sandboxes/{id}/tcp?port=5901&passive=1` and starts muted until the user enables it.
 - noVNC is embedded in the `sbx` binary, so the viewer needs only a browser.
 - Passive requests keep the viewer from extending the sandbox's idle TTL. A forgotten window cannot keep a sandbox alive.
 - The screen also leaves as a still image. The agent's `GET /screenshot` runs ImageMagick's `import` as the desktop's user and returns a PNG or JPEG with its size in headers; sbxd proxies it as `GET /v1/sandboxes/{id}/screenshot`. `sbx screenshot` writes it to a file or stdout, and the viewer re-serves it as `screenshot.png` with `screen.json` beside it, under its tokenized URL, so an external page can render the screen from an `<img>` or embed the live viewer in an `<iframe>` without the API token or a VNC client. `--listen` moves the viewer off loopback for renderers on other machines; the URL's token is then its only key, over plain HTTP.

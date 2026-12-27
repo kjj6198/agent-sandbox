@@ -98,6 +98,14 @@ fcitx5 handles Japanese and Chinese input: Mozc for Japanese, Chewing (Zhuyin) f
 
 The viewer runs in the background, so an agent's `sbx create --view` returns at once. It exits a minute after its window closes or its sandbox is removed, and watching does not keep an idle sandbox alive.
 
+Sound from the sandbox's browser and desktop apps routes to a virtual PulseAudio sink (`sbx_out`) and streams on demand from guest port `5901` (`ws://127.0.0.1:5901/audio`, Opus by default with PCM fallback). The viewer starts muted; click "Audio off" in the bottom bar to listen. Existing templates built before audio support must be rebuilt to include PulseAudio and `sbx-audio`:
+
+```sh
+sbx template build default /usr/local/share/sbx/templates/default --warmup sbx-desktop
+sbx template build browser /usr/local/share/sbx/templates/default --warmup sbx-browser
+sbx template build ubuntu /usr/local/share/sbx/templates/ubuntu --warmup sbx-desktop   # build after default
+```
+
 Drop files on the viewer window to copy them into the sandbox's `~/Downloads`, where a browser's file picker finds them. Folders need zipping first.
 
 ### Rendering the screen elsewhere
@@ -340,7 +348,7 @@ sbxd serves HTTP on port 7070. Every request needs `Authorization: Bearer <token
 | `GET`, `PATCH`, `DELETE /v1/sandboxes/{id}` | `PATCH`: `{"ttl", "egress": {"allow"}}` | |
 | `POST /v1/sandboxes/{id}/exec` | `{"script", "env", "cwd", "user", "timeout", "detach", "stdin", "tty"}` | frame stream, see `internal/proto/exec.go` |
 | `GET`, `PUT /v1/sandboxes/{id}/files?path=&user=` | tar | tar |
-| `GET /v1/sandboxes/{id}/tcp?port=` | | `101 Switching Protocols`, then raw TCP. Port 5900 is the screen's VNC |
+| `GET /v1/sandboxes/{id}/tcp?port=` | | `101 Switching Protocols`, then raw TCP. Port 5900 is VNC; port 5901 is the guest audio WebSocket (`/audio?encoding=opus\|pcm`) |
 | `GET /v1/sandboxes/{id}/screenshot?format=png\|jpeg&width=` | | the desktop as one image, size in `X-Screen-Width` and `X-Screen-Height` |
 | `POST /v1/sandboxes/{id}/ports` | `{"port"}` | `{"port", "host_port", "url"}` |
 | `DELETE /v1/sandboxes/{id}/ports/{port}` | | |
