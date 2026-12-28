@@ -127,6 +127,7 @@ RUN userdel -r ubuntu \
 
 COPY --from=default /etc/profile.d/sbx.sh /etc/profile.d/sbx.sh
 COPY --from=default /etc/asound.conf /etc/asound.conf
+COPY --from=default /etc/pulse/client.conf.d/sbx.conf /etc/pulse/client.conf.d/sbx.conf
 COPY --from=default /etc/xdg/openbox/menu.xml /etc/xdg/openbox/menu.xml
 COPY --from=default /etc/xdg/fcitx5/profile /etc/xdg/fcitx5/config /etc/xdg/fcitx5/
 COPY --from=default /usr/local/share/sbx/ /usr/local/share/sbx/

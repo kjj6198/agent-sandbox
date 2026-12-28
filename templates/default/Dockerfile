@@ -67,6 +67,7 @@ RUN useradd -m -u 1000 -s /bin/bash user \
 
 COPY profile.sh /etc/profile.d/sbx.sh
 COPY asound.conf /etc/asound.conf
+COPY pulse-client.conf /etc/pulse/client.conf.d/sbx.conf
 COPY sbx-desktop sbx-browser sbx-windows sbx-ocr /usr/local/bin/
 COPY sbx-audio/ /tmp/sbx-audio/
 RUN cd /tmp/sbx-audio && rm -f *_test.go \
