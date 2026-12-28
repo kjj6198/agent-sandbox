@@ -101,9 +101,9 @@ The viewer runs in the background, so an agent's `sbx create --view` returns at 
 Sound from the sandbox's browser and desktop apps routes to a virtual PulseAudio sink (`sbx_out`) and streams on demand from guest port `5901` (`ws://127.0.0.1:5901/audio`, Opus by default with PCM fallback). The viewer starts muted; click "Audio off" in the bottom bar to listen. Existing templates built before audio support must be rebuilt to include PulseAudio and `sbx-audio`:
 
 ```sh
-sbx template build default /usr/local/share/sbx/templates/default --warmup sbx-desktop
+sbx template build default /usr/local/share/sbx/templates/default --memory 8192 --warmup sbx-desktop
 sbx template build browser /usr/local/share/sbx/templates/default --warmup sbx-browser
-sbx template build ubuntu /usr/local/share/sbx/templates/ubuntu --warmup sbx-desktop   # build after default
+sbx template build ubuntu /usr/local/share/sbx/templates/ubuntu --memory 8192 --warmup sbx-desktop   # build after default
 ```
 
 Drop files on the viewer window to copy them into the sandbox's `~/Downloads`, where a browser's file picker finds them. Folders need zipping first.
