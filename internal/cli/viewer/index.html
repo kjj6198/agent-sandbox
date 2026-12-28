@@ -53,6 +53,7 @@
 </div>
 <div id="bar">
   <button id="toggle" title="Switch between watching and controlling the sandbox"></button>
+  <button id="audio" title="Listen to audio from the sandbox" aria-pressed="false">Audio off</button>
   <span id="status"></span>
 </div>
 <script type="module">
@@ -60,6 +61,7 @@ import RFB from "./novnc/core/rfb.js";
 
 const screen = document.getElementById("screen");
 const toggle = document.getElementById("toggle");
+const audioBtn = document.getElementById("audio");
 const status = document.getElementById("status");
 if (new URLSearchParams(location.search).get("controls") === "0") {
   document.getElementById("bar").style.display = "none";
@@ -98,6 +100,194 @@ toggle.addEventListener("click", () => {
 });
 
 connect();
+
+let audioSession = null;
+
+function renderAudioButton(on) {
+  audioBtn.textContent = on ? "Audio on" : "Audio off";
+  audioBtn.className = on ? "primary" : "";
+  audioBtn.setAttribute("aria-pressed", on ? "true" : "false");
+}
+
+function stopAudio(note) {
+  const s = audioSession;
+  audioSession = null;
+  renderAudioButton(false);
+  if (note) status.textContent = note;
+  if (!s) return;
+  if (s.ws) {
+    s.ws.onclose = null;
+    s.ws.onerror = null;
+    s.ws.onmessage = null;
+    try { s.ws.close(); } catch {}
+  }
+  if (s.decoder && s.decoder.state !== "closed") {
+    try { s.decoder.close(); } catch {}
+  }
+  if (s.ctx) {
+    s.ctx.close().catch(() => {});
+  }
+}
+
+function scheduleAudioBuffer(session, buf) {
+  const ctx = session.ctx;
+  if (!ctx || ctx.state === "closed") return;
+  const now = ctx.currentTime;
+  if (session.nextTime > now + 0.2) {
+    return;
+  }
+  if (session.nextTime < now + 0.01) {
+    session.nextTime = now + 0.04;
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.connect(ctx.destination);
+  src.start(session.nextTime);
+  session.nextTime += buf.duration;
+}
+
+function playDecodedAudioData(session, audioData) {
+  try {
+    if (audioSession !== session || !session.ctx) return;
+    const chCount = audioData.numberOfChannels;
+    const buf = session.ctx.createBuffer(chCount, audioData.numberOfFrames, audioData.sampleRate);
+    for (let ch = 0; ch < chCount; ch++) {
+      audioData.copyTo(buf.getChannelData(ch), { planeIndex: ch, format: "f32-planar" });
+    }
+    scheduleAudioBuffer(session, buf);
+  } finally {
+    audioData.close();
+  }
+}
+
+function playPCMFrame(session, arrayBuffer) {
+  if (!session.ctx || !session.format) return;
+  const chCount = session.format.channels;
+  const frames = Math.floor(arrayBuffer.byteLength / (2 * chCount));
+  if (frames <= 0) return;
+  const view = new DataView(arrayBuffer);
+  const buf = session.ctx.createBuffer(chCount, frames, session.format.sampleRate);
+  for (let ch = 0; ch < chCount; ch++) {
+    const dst = buf.getChannelData(ch);
+    for (let i = 0; i < frames; i++) {
+      dst[i] = view.getInt16((i * chCount + ch) * 2, true) / 32768;
+    }
+  }
+  scheduleAudioBuffer(session, buf);
+}
+
+async function startAudio(forceEncoding) {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) {
+    status.textContent = "audio unsupported in this browser";
+    return;
+  }
+  const session = {
+    ctx: new AudioCtx({ sampleRate: 48000 }),
+    ws: null,
+    decoder: null,
+    format: null,
+    nextTime: 0,
+    timestampUs: 0,
+    gotHello: false,
+    triedPCM: forceEncoding === "pcm",
+  };
+  audioSession = session;
+  renderAudioButton(true);
+  session.ctx.resume().catch(() => {});
+
+  let enc = forceEncoding || "pcm";
+  if (!forceEncoding && typeof AudioDecoder === "function" && typeof EncodedAudioChunk === "function") {
+    try {
+      const sup = await AudioDecoder.isConfigSupported({
+        codec: "opus",
+        sampleRate: 48000,
+        numberOfChannels: 2,
+      });
+      if (sup.supported) enc = "opus";
+    } catch {}
+  }
+  if (audioSession !== session) return;
+
+  const fallbackToPCM = () => {
+    if (audioSession !== session) return;
+    if (!session.triedPCM) {
+      stopAudio("");
+      startAudio("pcm");
+      return;
+    }
+    stopAudio("audio decode error");
+  };
+
+  const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
+  const ws = new WebSocket(`${wsProto}//${location.host}${location.pathname}audio?encoding=${enc}`);
+  ws.binaryType = "arraybuffer";
+  session.ws = ws;
+
+  ws.onmessage = (event) => {
+    if (audioSession !== session) return;
+    if (typeof event.data === "string") {
+      let msg;
+      try { msg = JSON.parse(event.data); } catch { return; }
+      if (msg.type !== "format") return;
+      session.gotHello = true;
+      session.format = msg;
+      if (msg.encoding === "opus") {
+        if (typeof AudioDecoder !== "function") {
+          fallbackToPCM();
+          return;
+        }
+        try {
+          session.decoder = new AudioDecoder({
+            output: (audioData) => playDecodedAudioData(session, audioData),
+            error: fallbackToPCM,
+          });
+          session.decoder.configure({
+            codec: "opus",
+            sampleRate: msg.sampleRate,
+            numberOfChannels: msg.channels,
+          });
+        } catch {
+          fallbackToPCM();
+        }
+      }
+      return;
+    }
+    if (!session.format) return;
+    if (session.format.encoding === "opus" && session.decoder && session.decoder.state === "configured") {
+      const ts = session.timestampUs;
+      session.timestampUs += (session.format.frameMs || 20) * 1000;
+      try {
+        session.decoder.decode(new EncodedAudioChunk({
+          type: "key",
+          timestamp: ts,
+          data: event.data,
+        }));
+      } catch {
+        fallbackToPCM();
+      }
+    } else if (session.format.encoding === "pcm-s16le") {
+      playPCMFrame(session, event.data);
+    }
+  };
+
+  ws.onerror = () => {
+    if (audioSession === session) stopAudio("audio unavailable");
+  };
+  ws.onclose = () => {
+    if (audioSession === session) {
+      stopAudio(session.gotHello ? "" : "audio unavailable");
+    }
+  };
+}
+
+audioBtn.addEventListener("click", () => {
+  if (audioSession) {
+    stopAudio("");
+  } else {
+    startAudio();
+  }
+});
 
 const hasFiles = (event) => event.dataTransfer?.types.includes("Files");
 let dragDepth = 0;

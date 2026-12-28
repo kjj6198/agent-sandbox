@@ -37,8 +37,11 @@ import (
 //go:embed viewer
 var viewerFiles embed.FS
 
-// screenPort is where the templates' X server serves VNC inside the sandbox.
-const screenPort = 5900
+// screenPort and audioPort are where the templates serve VNC and audio inside the sandbox.
+const (
+	screenPort = 5900
+	audioPort  = 5901
+)
 
 const (
 	viewerWidth  = 520
@@ -244,6 +247,7 @@ func startViewerServer(ctx context.Context, v *viewer, listen string) error {
 		}
 	})
 	mux.HandleFunc("GET "+prefix+"/ws", v.serveScreen)
+	mux.HandleFunc("GET "+prefix+"/audio", v.serveAudio)
 	mux.HandleFunc("GET "+prefix+"/screenshot.png", v.serveScreenshot)
 	mux.HandleFunc("GET "+prefix+"/screen.json", v.serveScreenJSON)
 	mux.HandleFunc("POST "+prefix+"/files", v.serveDrop)
@@ -423,6 +427,134 @@ func (v *viewer) serveScreen(w http.ResponseWriter, r *http.Request) {
 	go func() { io.Copy(local, remote); done <- struct{}{} }()
 	<-done
 }
+
+const audioSetupTimeout = 10 * time.Second
+
+// serveAudio bridges the page's WebSocket to the sandbox's guest audio WebSocket on port 5901.
+func (v *viewer) serveAudio(w http.ResponseWriter, r *http.Request) {
+	v.touch()
+	enc := r.URL.Query().Get("encoding")
+	if enc != "" && enc != "opus" && enc != "pcm" {
+		http.Error(w, "encoding must be opus or pcm", http.StatusBadRequest)
+		return
+	}
+	ws, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	v.active.Add(1)
+	defer v.active.Add(-1)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Start reading the browser socket before upstream setup so closing the tab cancels stalled handshakes.
+	clientMsgs := make(chan struct {
+		typ  websocket.MessageType
+		data []byte
+	}, 4)
+	go func() {
+		defer close(clientMsgs)
+		defer cancel()
+		for {
+			typ, data, err := ws.Read(ctx)
+			if err != nil {
+				return
+			}
+			select {
+			case clientMsgs <- struct {
+				typ  websocket.MessageType
+				data []byte
+			}{typ: typ, data: data}:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	setupCtx, setupCancel := context.WithTimeout(ctx, audioSetupTimeout)
+	tunnelPath := fmt.Sprintf("/v1/sandboxes/%s/tcp?port=%d&passive=1", v.id, audioPort)
+	remote, err := v.c.upgrade(setupCtx, "GET", tunnelPath, "tcp", nil)
+	if err != nil {
+		setupCancel()
+		ws.Close(websocket.StatusInternalError, truncate(err.Error(), 100))
+		return
+	}
+	defer remote.Close()
+
+	guestURL := fmt.Sprintf("ws://127.0.0.1:%d/audio", audioPort)
+	if enc != "" {
+		guestURL += "?encoding=" + enc
+	}
+	var dialOnce sync.Once
+	hc := &http.Client{
+		Transport: &http.Transport{
+			DisableKeepAlives: true,
+			DialContext: func(_ context.Context, _, _ string) (net.Conn, error) {
+				var c net.Conn
+				dialOnce.Do(func() {
+					c = &rwcConn{ReadWriteCloser: remote}
+				})
+				if c == nil {
+					return nil, errors.New("audio tunnel already used")
+				}
+				return c, nil
+			},
+		},
+	}
+	dialOpts := &websocket.DialOptions{HTTPClient: hc}
+	if audioToken := os.Getenv("SBX_AUDIO_TOKEN"); audioToken != "" {
+		dialOpts.HTTPHeader = http.Header{"Authorization": {"Bearer " + audioToken}}
+	}
+	guestWS, _, err := websocket.Dial(setupCtx, guestURL, dialOpts)
+	setupCancel()
+	if err != nil {
+		ws.Close(websocket.StatusInternalError, truncate(err.Error(), 100))
+		return
+	}
+	defer guestWS.CloseNow()
+
+	done := make(chan struct{}, 2)
+	go func() {
+		defer func() { done <- struct{}{} }()
+		for {
+			typ, data, err := guestWS.Read(ctx)
+			if err != nil {
+				return
+			}
+			if err := ws.Write(ctx, typ, data); err != nil {
+				return
+			}
+		}
+	}()
+	go func() {
+		defer func() { done <- struct{}{} }()
+		for msg := range clientMsgs {
+			if err := guestWS.Write(ctx, msg.typ, msg.data); err != nil {
+				return
+			}
+		}
+	}()
+	<-done
+	cancel()
+	_ = guestWS.Close(websocket.StatusNormalClosure, "")
+	_ = ws.Close(websocket.StatusNormalClosure, "")
+}
+
+type rwcConn struct {
+	io.ReadWriteCloser
+}
+
+func (c *rwcConn) LocalAddr() net.Addr                { return tunnelAddr("local") }
+func (c *rwcConn) RemoteAddr() net.Addr               { return tunnelAddr("remote") }
+func (c *rwcConn) SetDeadline(t time.Time) error      { return nil }
+func (c *rwcConn) SetReadDeadline(t time.Time) error  { return nil }
+func (c *rwcConn) SetWriteDeadline(t time.Time) error { return nil }
+
+type tunnelAddr string
+
+func (a tunnelAddr) Network() string { return "tcp" }
+func (a tunnelAddr) String() string  { return string(a) }
 
 // serveDrop copies a file the user dropped on the window into the sandbox's ~/Downloads.
 func (v *viewer) serveDrop(w http.ResponseWriter, r *http.Request) {
