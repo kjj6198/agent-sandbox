@@ -9,34 +9,43 @@ export DISPLAY=:0
 export DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/dbus-session
 export PULSE_SERVER=unix:/tmp/pulse-socket
 
+pulse_ready() {
+  if command -v pactl >/dev/null; then
+    timeout 2 pactl info >/dev/null 2>&1
+  else
+    [ -S /tmp/pulse-socket ]
+  fi
+}
+
 start_audio() {
-  if command -v pulseaudio >/dev/null && [ ! -S /tmp/pulse-socket ]; then
+  if command -v pulseaudio >/dev/null && ! pulse_ready; then
+    rm -f /tmp/pulse-socket
     mkdir -p /tmp/pulse-runtime
     PULSE_RUNTIME_PATH=/tmp/pulse-runtime PULSE_STATE_PATH=/tmp/pulse-runtime \
       setsid pulseaudio -n -F /usr/local/share/sbx/pulse.pa \
       --exit-idle-time=-1 --disallow-exit --use-pid-file=no >/tmp/pulseaudio.log 2>&1 </dev/null &
     for _ in $(seq 50); do
-      [ -S /tmp/pulse-socket ] && break
+      [ -S /tmp/pulse-socket ] && pulse_ready && break
       sleep 0.1
     done
-    if [ ! -S /tmp/pulse-socket ]; then
+    if ! pulse_ready; then
       echo "pulseaudio did not start:" >&2
       tail -20 /tmp/pulseaudio.log >&2
       exit 1
     fi
   fi
-  if command -v pactl >/dev/null && ! pactl list short sources 2>/dev/null | grep -q 'sbx_out\.monitor'; then
+  if command -v pactl >/dev/null && ! timeout 2 pactl list short sources 2>/dev/null | grep -q 'sbx_out\.monitor'; then
     echo "pulseaudio monitor sbx_out.monitor missing:" >&2
     tail -20 /tmp/pulseaudio.log >&2
     exit 1
   fi
-  if command -v sbx-audio >/dev/null && ! curl -fsS http://127.0.0.1:5901/healthz >/dev/null 2>&1; then
+  if command -v sbx-audio >/dev/null && ! curl -fsS --max-time 2 http://127.0.0.1:5901/healthz >/dev/null 2>&1; then
     setsid sbx-audio >/tmp/sbx-audio.log 2>&1 </dev/null &
     for _ in $(seq 50); do
-      curl -fsS http://127.0.0.1:5901/healthz >/dev/null 2>&1 && break
+      curl -fsS --max-time 2 http://127.0.0.1:5901/healthz >/dev/null 2>&1 && break
       sleep 0.1
     done
-    if ! curl -fsS http://127.0.0.1:5901/healthz >/dev/null 2>&1; then
+    if ! curl -fsS --max-time 2 http://127.0.0.1:5901/healthz >/dev/null 2>&1; then
       echo "sbx-audio did not start:" >&2
       tail -20 /tmp/sbx-audio.log >&2
       exit 1
@@ -45,7 +54,7 @@ start_audio() {
 }
 
 if [ -S /tmp/.X11-unix/X0 ]; then
-  start_audio
+  (start_audio) || echo "continuing without audio" >&2
   exit 0
 fi
 # fcitx5 reaches GTK programs over the session bus, and cua-driver reads the accessibility
@@ -62,7 +71,7 @@ if [ ! -S /tmp/.X11-unix/X0 ]; then
   tail -20 /tmp/xvnc.log >&2
   exit 1
 fi
-start_audio
+(start_audio) || echo "continuing without audio" >&2
 # cua-driver's daemon serves `cua-driver call`, and starting it turns on the session's
 # accessibility switch. Chromium and GTK programs read that switch only when they start, and
 # one started while it was off shows cua-driver no elements, so the daemon goes before them.
